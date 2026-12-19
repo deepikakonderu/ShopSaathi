@@ -556,6 +556,25 @@ class Endpoints extends _is.EndpointDispatch {
                     paymentMode: params['paymentMode'],
                   ),
         ),
+        'sendDueReminder': _is.MethodConnector(
+          name: 'sendDueReminder',
+          params: {
+            'customerId': _is.ParameterDescription(
+              name: 'customerId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['shop'] as _i4fqeydl.ShopEndpoint).sendDueReminder(
+                    session,
+                    params['customerId'],
+                  ),
+        ),
         'updateRestockStatus': _is.MethodConnector(
           name: 'updateRestockStatus',
           params: {

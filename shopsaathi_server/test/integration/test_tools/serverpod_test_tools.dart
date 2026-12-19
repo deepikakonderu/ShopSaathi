@@ -1013,6 +1013,37 @@ class _ShopEndpoint {
     });
   }
 
+  _ida.Future<bool> sendDueReminder(
+    _ist.TestSessionBuilder sessionBuilder,
+    int customerId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'shop',
+            method: 'sendDueReminder',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'shop',
+          methodName: 'sendDueReminder',
+          parameters: _ist.testObjectToJson({'customerId': customerId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<bool>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
   _ida.Future<_izj00uap.RestockDraft?> updateRestockStatus(
     _ist.TestSessionBuilder sessionBuilder, {
     required int draftId,

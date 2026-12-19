@@ -407,7 +407,7 @@ class EndpointShop extends _isc.EndpointRef {
     },
   );
 
-  /// Processes a natural-language prompt from the chat box and updates PostgreSQL.
+  /// Main AI prompt processor supporting all 20 ShopSaathi workflows via Gemini
   _ida.Future<_i77pas8u.ChatMessage> processPrompt(String prompt) =>
       caller.callServerEndpoint<_i77pas8u.ChatMessage>(
         'shop',
@@ -470,6 +470,14 @@ class EndpointShop extends _isc.EndpointRef {
       'paymentMode': paymentMode,
     },
   );
+
+  /// Sends a polite WhatsApp due reminder via Make.com webhook & logs it in PostgreSQL
+  _ida.Future<bool> sendDueReminder(int customerId) =>
+      caller.callServerEndpoint<bool>(
+        'shop',
+        'sendDueReminder',
+        {'customerId': customerId},
+      );
 
   _ida.Future<_ihsp51do.RestockDraft?> updateRestockStatus({
     required int draftId,

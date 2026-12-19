@@ -1,13 +1,19 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class GnaniVoiceService {
-  static const String apiKey = String.fromEnvironment('GNANI_API_KEY', defaultValue: 'YOUR_GNANI_API_KEY');
+  static const String apiKey = String.fromEnvironment(
+    'GNANI_API_KEY',
+    defaultValue: 'YOUR_GNANI_API_KEY',
+  );
   static const String baseUrl = 'https://api.vachana.ai';
 
-  static Future<String> transcribeAudio({
-    required File audioFile,
+  /// Web- & Mobile-safe audio transcription (uses bytes instead of dart:io File)
+  static Future<String> transcribeAudioBytes({
+    required Uint8List audioBytes,
+    String filename = 'audio.wav',
     String languageCode = 'indic-auto',
   }) async {
     final uri = Uri.parse('$baseUrl/stt/v3');
@@ -15,7 +21,13 @@ class GnaniVoiceService {
       ..headers['X-API-Key-ID'] = apiKey
       ..fields['model'] = 'prisma-v3.0'
       ..fields['language_code'] = languageCode
-      ..files.add(await http.MultipartFile.fromPath('audio_file', audioFile.path));
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'audio_file',
+          audioBytes,
+          filename: filename,
+        ),
+      );
 
     final streamed = await request.send();
     final response = await http.Response.fromStream(streamed);
@@ -54,24 +66,42 @@ class GnaniVoiceService {
     if (response.statusCode == 200) {
       return response.bodyBytes;
     }
-    throw Exception('Gnani TTS error (${response.statusCode})');
+    throw Exception('Gnani TTS error (${response.statusCode}): ${response.body}');
   }
 }
 
 class N8nWebhookService {
-  static const String baseWebhook = 'https://your-n8n-instance.com/webhook/shopsaathi';
+  // Exact Make.com webhook URL (do NOT append /$eventType)
+  static const String baseWebhook =
+      'https://hook.eu1.make.com/w3krjindh72x34mkisuy2fttzs0uox2q';
 
-  static Future<void> sendEvent(String eventType, Map<String, dynamic> payload) async {
+  /// Note: On Flutter Web, browsers block direct Make.com calls due to CORS.
+  /// Always trigger payment reminders via Serverpod: client.shop.sendDueReminder(id).
+  static Future<void> sendEvent(
+    String eventType,
+    Map<String, dynamic> payload,
+  ) async {
+    if (kIsWeb) {
+      debugPrint(
+        'Skipped direct browser webhook for "$eventType" to avoid CORS. '
+        'Route through Serverpod instead.',
+      );
+      return;
+    }
+
     try {
       await http
           .post(
-            Uri.parse('$baseWebhook/$eventType'),
+            Uri.parse(baseWebhook),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(payload),
+            body: jsonEncode({
+              'eventType': eventType,
+              ...payload,
+            }),
           )
           .timeout(const Duration(seconds: 6));
-    } catch (_) {
-      // Handled gracefully for demo / offline queue
+    } catch (e) {
+      debugPrint('Webhook error for "$eventType": $e');
     }
   }
 }

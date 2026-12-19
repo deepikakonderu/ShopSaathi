@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:serverpod_auth_idp_server/core.dart';
 import 'package:serverpod_auth_idp_server/providers/email.dart';
 import 'package:serverpod_cloud_storage/serverpod_cloud_storage.dart';
+import 'src/web/routes/webhook_route.dart';
 
 import 'src/cache_busting.dart';
 import 'src/generated/serverpod.dart';
@@ -99,6 +100,7 @@ void run(List<String> args) async {
       fallback: () => DatabaseCloudStorage('public'),
     ),
   );
+  pod.webServer.addRoute(MakeWebhookRoute(), '/webhook/whatsapp');
 
   // Start the server.
   await pod.start();
