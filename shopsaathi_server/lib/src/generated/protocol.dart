@@ -70,6 +70,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ij92gauz.ShopOrder>>,
           _is.getType<List<_izj00uap.RestockDraft>>,
           _is.getType<List<_i8722r0k.ChatMessage>>,
+          _is.getType<Map<String, String>>,
         ],
         modules: const [
           _iais.Protocol.new,
@@ -515,6 +516,12 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data as List)
               .map((e) => deserialize<_i8722r0k.ChatMessage>(e))
               .toList()
+          as T;
+    }
+    if (t == Map<String, String>) {
+      return (data as Map).map(
+            (k, v) => MapEntry(deserialize<String>(k), deserialize<String>(v)),
+          )
           as T;
     }
     final modules = deserializationMetadata.modulesForDeserialization(

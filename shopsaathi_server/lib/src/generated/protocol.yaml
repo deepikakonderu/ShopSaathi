@@ -28,5 +28,7 @@ shop:
   - sendDueReminder:
   - updateRestockStatus:
   - markCustomerReminded:
+voice:
+  - transcribeAudio:
 greeting:
   - hello:

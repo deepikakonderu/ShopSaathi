@@ -11,6 +11,7 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
+import 'dart:typed_data' as _idt;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
@@ -499,6 +500,27 @@ class EndpointShop extends _isc.EndpointRef {
       );
 }
 
+/// {@category Endpoint}
+class EndpointVoice extends _isc.EndpointRef {
+  EndpointVoice(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'voice';
+
+  /// Sends recorded audio bytes to Gnani STT v3 and returns transcript + detected language.
+  _ida.Future<Map<String, String>> transcribeAudio(
+    _idt.ByteData audioBytes, {
+    required String languageCode,
+  }) => caller.callServerEndpoint<Map<String, String>>(
+    'voice',
+    'transcribeAudio',
+    {
+      'audioBytes': audioBytes,
+      'languageCode': languageCode,
+    },
+  );
+}
+
 /// This is an example endpoint that returns a greeting message through
 /// its [hello] method.
 /// {@category Endpoint}
@@ -561,6 +583,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointShop shop = EndpointShop(this);
 
+  late final EndpointVoice voice = EndpointVoice(this);
+
   late final EndpointGreeting greeting = EndpointGreeting(this);
 
   late final Modules modules = Modules(this);
@@ -570,6 +594,7 @@ class Client extends _isc.ServerpodClientShared {
     'emailIdp': emailIdp,
     'jwtRefresh': jwtRefresh,
     'shop': shop,
+    'voice': voice,
     'greeting': greeting,
   };
 

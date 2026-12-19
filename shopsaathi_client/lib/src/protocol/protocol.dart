@@ -69,6 +69,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ijdnlzng.ShopOrder>>,
           _isc.getType<List<_ihsp51do.RestockDraft>>,
           _isc.getType<List<_i77pas8u.ChatMessage>>,
+          _isc.getType<Map<String, String>>,
         ],
         modules: const [
           _iaic.Protocol.new,
@@ -179,6 +180,12 @@ class Protocol extends _isc.SerializationManager
       return (data as List)
               .map((e) => deserialize<_i77pas8u.ChatMessage>(e))
               .toList()
+          as T;
+    }
+    if (t == Map<String, String>) {
+      return (data as Map).map(
+            (k, v) => MapEntry(deserialize<String>(k), deserialize<String>(v)),
+          )
           as T;
     }
     final modules = deserializationMetadata.modulesForDeserialization(

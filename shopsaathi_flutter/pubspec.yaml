@@ -36,6 +36,8 @@ dependencies:
   serverpod_auth_idp_flutter: 4.2.0
   image_picker: ^1.2.4
   shared_preferences: ^2.5.6
+  record: ^7.2.0
+  http: ^1.7.0
 
 dev_dependencies:
   # Used for agents to drive the app through the Dart MCP

@@ -1,5 +1,8 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
 import 'package:shopsaathi_client/shopsaathi_client.dart';
 import '../client.dart';
 import '../localization/app_strings.dart';
@@ -27,7 +30,10 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final ImagePicker _picker = ImagePicker();
+  final AudioRecorder _audioRecorder = AudioRecorder();
+
   bool _isListening = false;
+  bool _isTranscribing = false;
   late AnimationController _pulseController;
   final List<ChatMessage> _localMessages = [];
 
@@ -51,6 +57,7 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
 
   @override
   void dispose() {
+    _audioRecorder.dispose();
     _pulseController.dispose();
     _controller.dispose();
     _scroll.dispose();
@@ -109,10 +116,108 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
     }
   }
 
-  void _toggleVoice() {
-    setState(() => _isListening = !_isListening);
+  Future<void> _toggleVoice() async {
+    if (_isTranscribing) return;
+
     if (!_isListening) {
-      _sendText('show stock', isVoice: true);
+      // Start recording
+      final hasPermission = await _audioRecorder.hasPermission();
+      if (!hasPermission) {
+        if (!mounted) return;
+        setState(() {
+          _localMessages.add(
+            ChatMessage(
+              sender: 'AI',
+              messageText: 'Microphone permission denied.',
+              intent: 'ERROR',
+              needsClarification: false,
+              createdAt: DateTime.now(),
+            ),
+          );
+        });
+        _scrollToBottom();
+        return;
+      }
+
+      await _audioRecorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.wav,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: '',
+      );
+      if (!mounted) return;
+      setState(() => _isListening = true);
+    } else {
+      // Stop recording and send to Serverpod -> Gnani AI
+      setState(() {
+        _isListening = false;
+        _isTranscribing = true;
+      });
+
+      try {
+        final recordedPath = await _audioRecorder.stop();
+        if (recordedPath == null || recordedPath.isEmpty) {
+          throw Exception('No audio was recorded.');
+        }
+
+        // Works for Web blob URLs returned by the record package
+        final audioResponse = await http.get(Uri.parse(recordedPath));
+        final Uint8List audioBytes = audioResponse.bodyBytes;
+        if (audioBytes.isEmpty) {
+          throw Exception('No audio data was captured.');
+        }
+
+        final result = await client.voice.transcribeAudio(
+          ByteData.sublistView(audioBytes),
+          languageCode: widget.languageCode.isEmpty
+              ? 'indic-auto'
+              : widget.languageCode,
+        );
+
+        final error = result['error'];
+        if (error != null && error.isNotEmpty) {
+          throw Exception(error);
+        }
+
+        final transcript = result['transcript'] ?? '';
+        if (transcript.isNotEmpty) {
+          await _sendText(transcript, isVoice: true);
+        } else {
+          if (!mounted) return;
+          setState(() {
+            _localMessages.add(
+              ChatMessage(
+                sender: 'AI',
+                messageText: 'Could not hear clearly. Please try again.',
+                intent: 'VOICE',
+                needsClarification: true,
+                createdAt: DateTime.now(),
+              ),
+            );
+          });
+          _scrollToBottom();
+        }
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _localMessages.add(
+            ChatMessage(
+              sender: 'AI',
+              messageText: 'Voice error: $e',
+              intent: 'ERROR',
+              needsClarification: false,
+              createdAt: DateTime.now(),
+            ),
+          );
+        });
+        _scrollToBottom();
+      } finally {
+        if (mounted) {
+          setState(() => _isTranscribing = false);
+        }
+      }
     }
   }
 
@@ -184,6 +289,8 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                           gradient: LinearGradient(
                             colors: _isListening
                                 ? [const Color(0xFFDC2626), const Color(0xFFF97316)]
+                                : _isTranscribing
+                                ? [const Color(0xFF475569), const Color(0xFF64748B)]
                                 : [const Color(0xFF0F766E), const Color(0xFF14B8A6)],
                           ),
                           borderRadius: BorderRadius.circular(30),
@@ -191,10 +298,24 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(_isListening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white),
+                            if (_isTranscribing)
+                              const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            else
+                              Icon(_isListening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white),
                             const SizedBox(width: 8),
                             Text(
-                              _isListening ? _tr('listening') : _tr('tap_to_speak'),
+                              _isTranscribing
+                                  ? 'Transcribing...'
+                                  : _isListening
+                                  ? _tr('listening')
+                                  : _tr('tap_to_speak'),
                               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                             ),
                           ],

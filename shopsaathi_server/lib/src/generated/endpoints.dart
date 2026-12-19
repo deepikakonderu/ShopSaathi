@@ -10,6 +10,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'dart:typed_data' as _idt;
 import 'package:serverpod/serverpod.dart' as _is;
 import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
     as _iacs;
@@ -18,6 +19,7 @@ import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
 import '../auth/email_idp_endpoint.dart' as _iuc1hd5t;
 import '../auth/jwt_refresh_endpoint.dart' as _inwq3ztq;
 import '../endpoints/shop_endpoint.dart' as _i4fqeydl;
+import '../endpoints/voice_endpoint.dart' as _iq0gswfc;
 import '../greetings/greeting_endpoint.dart' as _il624ik7;
 
 class Endpoints extends _is.EndpointDispatch {
@@ -49,6 +51,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'shop',
+          null,
+        ),
+      'voice': _iq0gswfc.VoiceEndpoint()
+        ..initialize(
+          server,
+          'voice',
           null,
         ),
       'greeting': _il624ik7.GreetingEndpoint()
@@ -617,6 +625,37 @@ class Endpoints extends _is.EndpointDispatch {
                   .markCustomerReminded(
                     session,
                     params['customerId'],
+                  ),
+        ),
+      },
+    );
+    connectors['voice'] = _is.EndpointConnector(
+      name: 'voice',
+      endpoint: endpoints['voice']!,
+      methodConnectors: {
+        'transcribeAudio': _is.MethodConnector(
+          name: 'transcribeAudio',
+          params: {
+            'audioBytes': _is.ParameterDescription(
+              name: 'audioBytes',
+              type: _is.getType<_idt.ByteData>(),
+              nullable: false,
+            ),
+            'languageCode': _is.ParameterDescription(
+              name: 'languageCode',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['voice'] as _iq0gswfc.VoiceEndpoint)
+                  .transcribeAudio(
+                    session,
+                    params['audioBytes'],
+                    languageCode: params['languageCode'],
                   ),
         ),
       },
