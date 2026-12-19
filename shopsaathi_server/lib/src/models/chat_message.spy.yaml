@@ -1,0 +1,8 @@
+class: ChatMessage
+table: chat_messages
+fields:
+  sender: String         # 'OWNER', 'CUSTOMER', or 'AI'
+  messageText: String
+  intent: String?        # 'ORDER', 'PAYMENT', 'STOCK_UPDATE', 'QUESTION', 'UNCLEAR'
+  needsClarification: bool
+  createdAt: DateTime

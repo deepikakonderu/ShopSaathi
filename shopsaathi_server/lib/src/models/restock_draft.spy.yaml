@@ -1,0 +1,9 @@
+class: RestockDraft
+table: restock_drafts
+fields:
+  supplierName: String
+  itemsJson: String      # JSON array: [{"name":"Toor Dal","qty":10,"unit":"kg"}]
+  summaryText: String    # Human-readable order list for the owner
+  status: String         # 'PENDING', 'APPROVED', 'SENT', 'DISMISSED'
+  createdAt: DateTime
+  approvedAt: DateTime?

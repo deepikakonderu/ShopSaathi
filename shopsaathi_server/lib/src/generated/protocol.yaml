@@ -1,0 +1,31 @@
+emailIdp:
+  - startOtpLogin:
+  - verifyOtpLoginCode:
+  - finishOtpLogin:
+  - finishOtpRegistration:
+  - login:
+  - startRegistration:
+  - verifyRegistrationCode:
+  - finishRegistration:
+  - startPasswordReset:
+  - verifyPasswordResetCode:
+  - finishPasswordReset:
+  - hasAccount:
+jwtRefresh:
+  - refreshAccessToken:
+shop:
+  - seedSampleData:
+  - addProduct:
+  - addCustomer:
+  - processPrompt:
+  - getProducts:
+  - getLowStockProducts:
+  - getCustomers:
+  - getOrders:
+  - getPendingRestocks:
+  - getChatHistory:
+  - recordDuePayment:
+  - updateRestockStatus:
+  - markCustomerReminded:
+greeting:
+  - hello:

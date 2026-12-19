@@ -1,0 +1,10 @@
+class: Product
+table: products
+fields:
+  name: String
+  unit: String           # e.g., 'kg', 'packet', 'liter', 'piece'
+  price: double
+  stockQty: double
+  lowStockLevel: double
+  supplierName: String?
+  supplierPhone: String? # Optional: to send approved restock order

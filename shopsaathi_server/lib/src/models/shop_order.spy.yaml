@@ -1,0 +1,11 @@
+class: ShopOrder
+table: shop_orders
+fields:
+  customerName: String
+  customerId: int?       # Links to Customer.id when matched
+  itemsJson: String      # JSON array: [{"name":"Sugar","qty":2,"price":45}]
+  itemsSummary: String   # Human-readable: '2 kg Sugar, 1L Oil'
+  totalAmount: double
+  paymentStatus: String  # 'PAID' or 'DUE'
+  rawMessage: String?    # Original messy chat/voice message
+  createdAt: DateTime

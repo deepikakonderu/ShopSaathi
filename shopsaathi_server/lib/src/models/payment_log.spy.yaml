@@ -1,0 +1,8 @@
+class: PaymentLog
+table: payment_logs
+fields:
+  customerId: int
+  customerName: String
+  amountPaid: double
+  paymentMode: String    # 'CASH' or 'UPI'
+  createdAt: DateTime
