@@ -18,6 +18,7 @@ import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
     as _iais;
 import '../auth/email_idp_endpoint.dart' as _iuc1hd5t;
 import '../auth/jwt_refresh_endpoint.dart' as _inwq3ztq;
+import '../endpoints/bill_endpoint.dart' as _iw0yc4n8;
 import '../endpoints/shop_endpoint.dart' as _i4fqeydl;
 import '../endpoints/voice_endpoint.dart' as _iq0gswfc;
 import '../greetings/greeting_endpoint.dart' as _il624ik7;
@@ -45,6 +46,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'jwtRefresh',
+          null,
+        ),
+      'bill': _iw0yc4n8.BillEndpoint()
+        ..initialize(
+          server,
+          'bill',
           null,
         ),
       'shop': _i4fqeydl.ShopEndpoint()
@@ -357,6 +364,37 @@ class Endpoints extends _is.EndpointDispatch {
                         session,
                         refreshToken: params['refreshToken'],
                       ),
+        ),
+      },
+    );
+    connectors['bill'] = _is.EndpointConnector(
+      name: 'bill',
+      endpoint: endpoints['bill']!,
+      methodConnectors: {
+        'extractBillItemsJson': _is.MethodConnector(
+          name: 'extractBillItemsJson',
+          params: {
+            'imageBytes': _is.ParameterDescription(
+              name: 'imageBytes',
+              type: _is.getType<_idt.ByteData>(),
+              nullable: false,
+            ),
+            'mimeType': _is.ParameterDescription(
+              name: 'mimeType',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['bill'] as _iw0yc4n8.BillEndpoint)
+                  .extractBillItemsJson(
+                    session,
+                    params['imageBytes'],
+                    mimeType: params['mimeType'],
+                  ),
         ),
       },
     );

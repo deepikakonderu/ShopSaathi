@@ -1,3 +1,4 @@
+﻿import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -6,7 +7,6 @@ import 'package:record/record.dart';
 import 'package:shopsaathi_client/shopsaathi_client.dart';
 import '../client.dart';
 import '../localization/app_strings.dart';
-import '../services/api_services.dart';
 import '../services/voice_player.dart';
 
 class VoiceChatPage extends StatefulWidget {
@@ -37,6 +37,7 @@ class _VoiceChatPageState extends State<VoiceChatPage>
 
   bool _isListening = false;
   bool _isTranscribing = false;
+  bool _isScanningBill = false;
   bool _autoSpeak = true;
   int? _loadingSpeechIndex;
   int? _speakingIndex;
@@ -82,7 +83,7 @@ class _VoiceChatPageState extends State<VoiceChatPage>
       if (!mounted || !_scroll.hasClients) return;
       if (animate) {
         _scroll.animateTo(
-          0.0, // With reverse: true, 0.0 is always the bottom (newest message)
+          0.0,
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
         );
@@ -130,7 +131,6 @@ class _VoiceChatPageState extends State<VoiceChatPage>
     }
 
     try {
-      // Calls Serverpod -> updates Postgres -> returns AI reply
       final aiReply = await client.shop.processPrompt(trimmed);
       if (!mounted) return;
       late int replyIndex;
@@ -143,7 +143,6 @@ class _VoiceChatPageState extends State<VoiceChatPage>
         _speakMessage(replyIndex, aiReply.messageText);
       }
       await widget.onRefreshDb();
-      // Keep anchored at bottom after parent finishes refreshing DB state
       _scrollToBottom(animate: false);
     } catch (e) {
       if (!mounted) return;
@@ -181,7 +180,6 @@ class _VoiceChatPageState extends State<VoiceChatPage>
   Future<void> _speakMessage(int index, String text) async {
     if (widget.isOffline || text.trim().isEmpty) return;
 
-    // Tapping the currently speaking/loading bubble stops playback.
     if (_speakingIndex == index || _loadingSpeechIndex == index) {
       _stopSpeaking();
       return;
@@ -198,9 +196,8 @@ class _VoiceChatPageState extends State<VoiceChatPage>
     try {
       final result = await client.voice.synthesizeSpeech(
         text,
-        languageCode: widget.languageCode.isEmpty
-            ? 'en-IN'
-            : widget.languageCode,
+        languageCode:
+            widget.languageCode.isEmpty ? 'en-IN' : widget.languageCode,
         voice: 'Shivani',
       );
       if (!mounted || requestId != _speakRequestId) return;
@@ -256,7 +253,6 @@ class _VoiceChatPageState extends State<VoiceChatPage>
     if (_isTranscribing) return;
 
     if (!_isListening) {
-      // Stop any ongoing agent speech so the mic doesn't record it.
       _stopSpeaking();
       final hasPermission = await _audioRecorder.hasPermission();
       if (!hasPermission) {
@@ -287,7 +283,6 @@ class _VoiceChatPageState extends State<VoiceChatPage>
       if (!mounted) return;
       setState(() => _isListening = true);
     } else {
-      // Stop recording and send to Serverpod -> Gnani AI
       if (_autoSpeak) {
         _voicePlayer.unlock();
       }
@@ -302,7 +297,6 @@ class _VoiceChatPageState extends State<VoiceChatPage>
           throw Exception('No audio was recorded.');
         }
 
-        // Works for Web blob URLs returned by the record package
         final audioResponse = await http.get(Uri.parse(recordedPath));
         final Uint8List audioBytes = audioResponse.bodyBytes;
         if (audioBytes.isEmpty) {
@@ -368,9 +362,22 @@ class _VoiceChatPageState extends State<VoiceChatPage>
   }
 
   Future<void> _pickBill() async {
-    final file = await _picker.pickImage(source: ImageSource.gallery);
-    if (file == null) return;
+    if (_isScanningBill) return;
+    if (widget.isOffline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cannot scan bill while offline.')),
+      );
+      return;
+    }
+
+    final file = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+    if (file == null || !mounted) return;
+
     setState(() {
+      _isScanningBill = true;
       _localMessages.add(
         ChatMessage(
           sender: 'OWNER',
@@ -382,7 +389,134 @@ class _VoiceChatPageState extends State<VoiceChatPage>
       );
     });
     _scrollToBottom();
-    await N8nWebhookService.sendEvent('bill-ocr', {'path': file.path});
+
+    try {
+      final bytes = await file.readAsBytes();
+      final lowerName = file.name.toLowerCase();
+      final mimeType = lowerName.endsWith('.png')
+          ? 'image/png'
+          : lowerName.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+
+      final jsonStr = await client.bill.extractBillItemsJson(
+        ByteData.sublistView(bytes),
+        mimeType: mimeType,
+      );
+      if (!mounted) return;
+
+      final decoded = jsonDecode(jsonStr);
+      final items = (decoded is List) ? decoded : [];
+
+      if (items.isEmpty) {
+        setState(() {
+          _localMessages.add(
+            ChatMessage(
+              sender: 'AI',
+              messageText:
+                  'Could not find any readable items in that bill image.',
+              intent: 'BILL_OCR',
+              needsClarification: true,
+              createdAt: DateTime.now(),
+            ),
+          );
+        });
+        _scrollToBottom();
+        return;
+      }
+
+      final selected = await _showBillReviewDialog(items);
+      if (selected == null || selected.isEmpty || !mounted) return;
+
+      for (final item in selected) {
+        final qty = (item['qty'] is num)
+            ? (item['qty'] as num).toStringAsFixed(0)
+            : (item['qty'] ?? '1').toString();
+        final unit = (item['unit'] ?? 'pcs').toString();
+        final name = (item['name'] ?? '').toString();
+        final price = (item['price'] is num)
+            ? (item['price'] as num).toStringAsFixed(0)
+            : (item['price'] ?? '0').toString();
+        await _sendText('add $qty $unit $name at $price');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _localMessages.add(
+          ChatMessage(
+            sender: 'AI',
+            messageText: 'Bill extraction error: $e',
+            intent: 'ERROR',
+            needsClarification: false,
+            createdAt: DateTime.now(),
+          ),
+        );
+      });
+      _scrollToBottom();
+    } finally {
+      if (mounted) {
+        setState(() => _isScanningBill = false);
+      }
+    }
+  }
+
+  Future<List?> _showBillReviewDialog(List items) async {
+    final checked = List.filled(items.length, true);
+    return showDialog<List>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Text('Extracted Items (${items.length})'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: items.length,
+              itemBuilder: (_, i) {
+                final item = items[i];
+                return CheckboxListTile(
+                  value: checked[i],
+                  onChanged: (v) =>
+                      setDialogState(() => checked[i] = v ?? false),
+                  title: Text(
+                    (item['name'] ?? '').toString(),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    '${item['qty']} ${item['unit']} • ₹${item['price']} each',
+                  ),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+              ),
+              onPressed: () {
+                final chosen = [];
+                for (var i = 0; i < items.length; i++) {
+                  if (checked[i]) {
+                    chosen.add(items[i]);
+                  }
+                }
+                Navigator.pop(ctx, chosen);
+              },
+              icon: const Icon(Icons.check_circle_rounded, size: 18),
+              label: const Text('Add to Stock'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -532,8 +666,14 @@ class _VoiceChatPageState extends State<VoiceChatPage>
               Row(
                 children: [
                   IconButton.filledTonal(
-                    onPressed: _pickBill,
-                    icon: const Icon(Icons.document_scanner_rounded),
+                    onPressed: _isScanningBill ? null : _pickBill,
+                    icon: _isScanningBill
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.document_scanner_rounded),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

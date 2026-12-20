@@ -359,6 +359,27 @@ class EndpointJwtRefresh extends _iacc.EndpointRefreshJwtTokens {
 }
 
 /// {@category Endpoint}
+class EndpointBill extends _isc.EndpointRef {
+  EndpointBill(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'bill';
+
+  /// Returns a JSON array string of extracted bill items.
+  _ida.Future<String> extractBillItemsJson(
+    _idt.ByteData imageBytes, {
+    required String mimeType,
+  }) => caller.callServerEndpoint<String>(
+    'bill',
+    'extractBillItemsJson',
+    {
+      'imageBytes': imageBytes,
+      'mimeType': mimeType,
+    },
+  );
+}
+
+/// {@category Endpoint}
 class EndpointShop extends _isc.EndpointRef {
   EndpointShop(_isc.EndpointCaller caller) : super(caller);
 
@@ -611,6 +632,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointJwtRefresh jwtRefresh = EndpointJwtRefresh(this);
 
+  late final EndpointBill bill = EndpointBill(this);
+
   late final EndpointShop shop = EndpointShop(this);
 
   late final EndpointVoice voice = EndpointVoice(this);
@@ -623,6 +646,7 @@ class Client extends _isc.ServerpodClientShared {
   Map<String, _isc.EndpointRef> get endpointRefLookup => {
     'emailIdp': emailIdp,
     'jwtRefresh': jwtRefresh,
+    'bill': bill,
     'shop': shop,
     'voice': voice,
     'greeting': greeting,
