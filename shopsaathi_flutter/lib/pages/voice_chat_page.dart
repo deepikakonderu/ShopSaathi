@@ -27,7 +27,8 @@ class VoiceChatPage extends StatefulWidget {
   State<VoiceChatPage> createState() => _VoiceChatPageState();
 }
 
-class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProviderStateMixin {
+class _VoiceChatPageState extends State<VoiceChatPage>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final ImagePicker _picker = ImagePicker();
@@ -48,16 +49,21 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
-      ..repeat(reverse: true);
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
     _localMessages.addAll(widget.initialMessages);
+    _scrollToBottom(animate: false);
   }
 
   @override
   void didUpdateWidget(covariant VoiceChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialMessages != widget.initialMessages && _localMessages.isEmpty) {
+    if (oldWidget.initialMessages != widget.initialMessages &&
+        _localMessages.isEmpty) {
       setState(() => _localMessages.addAll(widget.initialMessages));
+      _scrollToBottom(animate: false);
     }
   }
 
@@ -71,6 +77,21 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
     super.dispose();
   }
 
+  void _scrollToBottom({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      if (animate) {
+        _scroll.animateTo(
+          0.0, // With reverse: true, 0.0 is always the bottom (newest message)
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _scroll.jumpTo(0.0);
+      }
+    });
+  }
+
   Future<void> _sendText(String text, {bool isVoice = false}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
@@ -80,25 +101,29 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
     _controller.clear();
 
     setState(() {
-      _localMessages.add(ChatMessage(
-        sender: 'OWNER',
-        messageText: trimmed,
-        intent: isVoice ? 'VOICE' : 'TEXT',
-        needsClarification: false,
-        createdAt: DateTime.now(),
-      ));
+      _localMessages.add(
+        ChatMessage(
+          sender: 'OWNER',
+          messageText: trimmed,
+          intent: isVoice ? 'VOICE' : 'TEXT',
+          needsClarification: false,
+          createdAt: DateTime.now(),
+        ),
+      );
     });
     _scrollToBottom();
 
     if (widget.isOffline) {
       setState(() {
-        _localMessages.add(ChatMessage(
-          sender: 'AI',
-          messageText: _tr('saved_offline'),
-          intent: 'OFFLINE',
-          needsClarification: false,
-          createdAt: DateTime.now(),
-        ));
+        _localMessages.add(
+          ChatMessage(
+            sender: 'AI',
+            messageText: _tr('saved_offline'),
+            intent: 'OFFLINE',
+            needsClarification: false,
+            createdAt: DateTime.now(),
+          ),
+        );
       });
       _scrollToBottom();
       return;
@@ -118,18 +143,22 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
         _speakMessage(replyIndex, aiReply.messageText);
       }
       await widget.onRefreshDb();
+      // Keep anchored at bottom after parent finishes refreshing DB state
+      _scrollToBottom(animate: false);
     } catch (e) {
       if (!mounted) return;
       final errorMsg = 'Database error: $e';
       late int errorIndex;
       setState(() {
-        _localMessages.add(ChatMessage(
-          sender: 'AI',
-          messageText: errorMsg,
-          intent: 'ERROR',
-          needsClarification: false,
-          createdAt: DateTime.now(),
-        ));
+        _localMessages.add(
+          ChatMessage(
+            sender: 'AI',
+            messageText: errorMsg,
+            intent: 'ERROR',
+            needsClarification: false,
+            createdAt: DateTime.now(),
+          ),
+        );
         errorIndex = _localMessages.length - 1;
       });
       _scrollToBottom();
@@ -229,7 +258,6 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
     if (!_isListening) {
       // Stop any ongoing agent speech so the mic doesn't record it.
       _stopSpeaking();
-      // Start recording
       final hasPermission = await _audioRecorder.hasPermission();
       if (!hasPermission) {
         if (!mounted) return;
@@ -343,29 +371,19 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
     final file = await _picker.pickImage(source: ImageSource.gallery);
     if (file == null) return;
     setState(() {
-      _localMessages.add(ChatMessage(
-        sender: 'OWNER',
-        messageText: '${_tr('scan_bill')}: ${file.name}',
-        intent: 'BILL_OCR',
-        needsClarification: false,
-        createdAt: DateTime.now(),
-      ));
+      _localMessages.add(
+        ChatMessage(
+          sender: 'OWNER',
+          messageText: '${_tr('scan_bill')}: ${file.name}',
+          intent: 'BILL_OCR',
+          needsClarification: false,
+          createdAt: DateTime.now(),
+        ),
+      );
     });
     _scrollToBottom();
     await N8nWebhookService.sendEvent('bill-ocr', {'path': file.path});
   }
-
-  void _scrollToBottom() {
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (_scroll.hasClients) {
-      _scroll.animateTo(
-        0.0, // With reverse: true, 0.0 is the bottom (latest message)
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
-    }
-  });
-}
 
   @override
   Widget build(BuildContext context) {
@@ -383,21 +401,27 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                   ),
                 )
               : ListView.builder(
-  controller: _scroll,
-  reverse: true,
-  padding: const EdgeInsets.all(14),
-  itemCount: _localMessages.length,
-  itemBuilder: (context, i) {
-    final msgIndex = _localMessages.length - 1 - i;
-    return _ChatBubble(
-      msg: _localMessages[msgIndex],
-      isSpeaking: _speakingIndex == msgIndex,
-      isLoadingAudio: _loadingSpeechIndex == msgIndex,
-      onSpeak: () =>
-          _speakMessage(msgIndex, _localMessages[msgIndex].messageText),
-    );
-  },
-),
+                  controller: _scroll,
+                  reverse: true,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(14),
+                  itemCount: _localMessages.length,
+                  itemBuilder: (context, i) {
+                    final msgIndex = _localMessages.length - 1 - i;
+                    final msg = _localMessages[msgIndex];
+                    return _ChatBubble(
+                      key: ValueKey(
+                        '${msg.sender}_${msgIndex}_${msg.createdAt.millisecondsSinceEpoch}',
+                      ),
+                      msg: msg,
+                      isSpeaking: _speakingIndex == msgIndex,
+                      isLoadingAudio: _loadingSpeechIndex == msgIndex,
+                      onSpeak: () =>
+                          _speakMessage(msgIndex, msg.messageText),
+                    );
+                  },
+                ),
         ),
         Container(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
@@ -415,18 +439,32 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                     child: AnimatedBuilder(
                       animation: _pulseController,
                       builder: (context, child) {
-                        final scale = _isListening ? 1.0 + (_pulseController.value * 0.14) : 1.0;
+                        final scale = _isListening
+                            ? 1.0 + (_pulseController.value * 0.14)
+                            : 1.0;
                         return Transform.scale(
                           scale: scale,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 10,
+                            ),
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 colors: _isListening
-                                    ? [const Color(0xFFDC2626), const Color(0xFFF97316)]
+                                    ? [
+                                        const Color(0xFFDC2626),
+                                        const Color(0xFFF97316),
+                                      ]
                                     : _isTranscribing
-                                    ? [const Color(0xFF475569), const Color(0xFF64748B)]
-                                    : [const Color(0xFF0F766E), const Color(0xFF14B8A6)],
+                                        ? [
+                                            const Color(0xFF475569),
+                                            const Color(0xFF64748B),
+                                          ]
+                                        : [
+                                            const Color(0xFF0F766E),
+                                            const Color(0xFF14B8A6),
+                                          ],
                               ),
                               borderRadius: BorderRadius.circular(30),
                             ),
@@ -443,15 +481,23 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                                     ),
                                   )
                                 else
-                                  Icon(_isListening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white),
+                                  Icon(
+                                    _isListening
+                                        ? Icons.stop_rounded
+                                        : Icons.mic_rounded,
+                                    color: Colors.white,
+                                  ),
                                 const SizedBox(width: 8),
                                 Text(
                                   _isTranscribing
                                       ? 'Transcribing...'
                                       : _isListening
-                                      ? _tr('listening')
-                                      : _tr('tap_to_speak'),
-                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                                          ? _tr('listening')
+                                          : _tr('tap_to_speak'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ],
                             ),
@@ -485,7 +531,10 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
               const SizedBox(height: 10),
               Row(
                 children: [
-                  IconButton.filledTonal(onPressed: _pickBill, icon: const Icon(Icons.document_scanner_rounded)),
+                  IconButton.filledTonal(
+                    onPressed: _pickBill,
+                    icon: const Icon(Icons.document_scanner_rounded),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
@@ -495,12 +544,18 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                         hintText: _tr('voice_hint'),
                         filled: true,
                         fillColor: const Color(0xFFF1F5F9),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filled(onPressed: () => _sendText(_controller.text), icon: const Icon(Icons.send_rounded)),
+                  IconButton.filled(
+                    onPressed: () => _sendText(_controller.text),
+                    icon: const Icon(Icons.send_rounded),
+                  ),
                 ],
               ),
             ],
@@ -518,6 +573,7 @@ class _ChatBubble extends StatelessWidget {
   final VoidCallback onSpeak;
 
   const _ChatBubble({
+    super.key,
     required this.msg,
     required this.isSpeaking,
     required this.isLoadingAudio,
@@ -533,7 +589,9 @@ class _ChatBubble extends StatelessWidget {
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.8,
+        ),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: bg,
