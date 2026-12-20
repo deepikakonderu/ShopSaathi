@@ -66,6 +66,109 @@ class VoiceEndpoint extends Endpoint {
     };
   }
 
+  static const Set<String> _supportedTtsLanguages = {
+    'en-IN',
+    'hi-IN',
+    'te-IN',
+    'ta-IN',
+    'kn-IN',
+    'ml-IN',
+    'mr-IN',
+    'bn-IN',
+    'gu-IN',
+    'pa-IN',
+  };
+
+  /// Synthesizes text to speech via Gnani TTS (timbre-v3.0) in the selected
+  /// language voice and returns base64 MP3 audio bytes (or an `error` message).
+  Future<Map<String, String>> synthesizeSpeech(
+    Session session,
+    String text, {
+    String languageCode = 'en-IN',
+    String voice = 'Shivani',
+  }) async {
+    final apiKey = session.passwords['gnaniApiKey']?.trim();
+    if (apiKey == null || apiKey.isEmpty || apiKey == 'YOUR_GNANI_API_KEY') {
+      return {
+        'error':
+            'Missing valid gnaniApiKey in shopsaathi_server/config/passwords.yaml.',
+      };
+    }
+
+    final cleanText = _prepareTextForSpeech(text);
+    if (cleanText.isEmpty) {
+      return {'error': 'No text to synthesize.'};
+    }
+
+    final normalizedLang = _supportedTtsLanguages.contains(languageCode)
+        ? languageCode
+        : 'hi-IN';
+
+    try {
+      final uri = Uri.parse('https://api.vachana.ai/api/v1/tts/inference');
+      final response = await http
+          .post(
+            uri,
+            headers: {
+              'X-API-Key-ID': apiKey,
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'text': cleanText,
+              'voice': voice,
+              'model': 'timbre-v3.0',
+              'language': normalizedLang,
+              'audio_config': {
+                'container': 'mp3',
+                'sample_rate': 24000,
+                'bitrate': '128k',
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (response.statusCode == 401) {
+        return {
+          'error':
+              'Gnani API key rejected (401 Unauthorized) for text-to-speech.',
+        };
+      }
+
+      if (response.statusCode != 200) {
+        return {
+          'error': 'Gnani TTS error (${response.statusCode}): ${response.body}',
+        };
+      }
+
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty) {
+        return {'error': 'Gnani TTS returned empty audio.'};
+      }
+
+      return {
+        'audioBase64': base64Encode(bytes),
+        'mimeType': 'audio/mpeg',
+        'language': normalizedLang,
+      };
+    } catch (e) {
+      return {'error': 'Gnani TTS request failed: $e'};
+    }
+  }
+
+  String _prepareTextForSpeech(String raw) {
+    var cleaned = raw
+        .replaceAll('•', ', ')
+        .replaceAll('→', ' to ')
+        .replaceAll(RegExp(r'\r?\n+'), '. ')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .replaceAll(RegExp(r'([.,])\s*([.,])+'), r'$1 ')
+        .trim();
+    if (cleaned.length > 2000) {
+      cleaned = cleaned.substring(0, 2000);
+    }
+    return cleaned;
+  }
+
   /// Parses a RIFF/WAVE recording, aligns the PCM `data` payload to a whole
   /// number of frames (`blockAlign`), converts 32-bit IEEE float PCM to 16-bit
   /// signed PCM if needed, and rebuilds a canonical 44-byte RIFF/WAVE header.

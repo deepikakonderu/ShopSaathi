@@ -608,6 +608,31 @@ class Endpoints extends _is.EndpointDispatch {
                     newStatus: params['newStatus'],
                   ),
         ),
+        'approveLowStockPurchase': _is.MethodConnector(
+          name: 'approveLowStockPurchase',
+          params: {
+            'productId': _is.ParameterDescription(
+              name: 'productId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'orderQty': _is.ParameterDescription(
+              name: 'orderQty',
+              type: _is.getType<double>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['shop'] as _i4fqeydl.ShopEndpoint)
+                  .approveLowStockPurchase(
+                    session,
+                    productId: params['productId'],
+                    orderQty: params['orderQty'],
+                  ),
+        ),
         'markCustomerReminded': _is.MethodConnector(
           name: 'markCustomerReminded',
           params: {
@@ -656,6 +681,37 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['audioBytes'],
                     languageCode: params['languageCode'],
+                  ),
+        ),
+        'synthesizeSpeech': _is.MethodConnector(
+          name: 'synthesizeSpeech',
+          params: {
+            'text': _is.ParameterDescription(
+              name: 'text',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'languageCode': _is.ParameterDescription(
+              name: 'languageCode',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'voice': _is.ParameterDescription(
+              name: 'voice',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['voice'] as _iq0gswfc.VoiceEndpoint)
+                  .synthesizeSpeech(
+                    session,
+                    params['text'],
+                    languageCode: params['languageCode'],
+                    voice: params['voice'],
                   ),
         ),
       },

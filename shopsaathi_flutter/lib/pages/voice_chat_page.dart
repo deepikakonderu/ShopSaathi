@@ -7,6 +7,7 @@ import 'package:shopsaathi_client/shopsaathi_client.dart';
 import '../client.dart';
 import '../localization/app_strings.dart';
 import '../services/api_services.dart';
+import '../services/voice_player.dart';
 
 class VoiceChatPage extends StatefulWidget {
   final String languageCode;
@@ -31,9 +32,14 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
   final ScrollController _scroll = ScrollController();
   final ImagePicker _picker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
+  final VoicePlayer _voicePlayer = VoicePlayer();
 
   bool _isListening = false;
   bool _isTranscribing = false;
+  bool _autoSpeak = true;
+  int? _loadingSpeechIndex;
+  int? _speakingIndex;
+  int _speakRequestId = 0;
   late AnimationController _pulseController;
   final List<ChatMessage> _localMessages = [];
 
@@ -57,6 +63,7 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
 
   @override
   void dispose() {
+    _voicePlayer.dispose();
     _audioRecorder.dispose();
     _pulseController.dispose();
     _controller.dispose();
@@ -67,6 +74,9 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
   Future<void> _sendText(String text, {bool isVoice = false}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    if (_autoSpeak) {
+      _voicePlayer.unlock();
+    }
     _controller.clear();
 
     setState(() {
@@ -98,21 +108,118 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
       // Calls Serverpod -> updates Postgres -> returns AI reply
       final aiReply = await client.shop.processPrompt(trimmed);
       if (!mounted) return;
-      setState(() => _localMessages.add(aiReply));
+      late int replyIndex;
+      setState(() {
+        _localMessages.add(aiReply);
+        replyIndex = _localMessages.length - 1;
+      });
       _scrollToBottom();
+      if (_autoSpeak) {
+        _speakMessage(replyIndex, aiReply.messageText);
+      }
       await widget.onRefreshDb();
     } catch (e) {
       if (!mounted) return;
+      final errorMsg = 'Database error: $e';
+      late int errorIndex;
       setState(() {
         _localMessages.add(ChatMessage(
           sender: 'AI',
-          messageText: 'Database error: $e',
+          messageText: errorMsg,
           intent: 'ERROR',
           needsClarification: false,
           createdAt: DateTime.now(),
         ));
+        errorIndex = _localMessages.length - 1;
       });
       _scrollToBottom();
+      if (_autoSpeak) {
+        _speakMessage(errorIndex, errorMsg);
+      }
+    }
+  }
+
+  void _stopSpeaking() {
+    _speakRequestId++;
+    _voicePlayer.stop();
+    if (!mounted) return;
+    setState(() {
+      _loadingSpeechIndex = null;
+      _speakingIndex = null;
+    });
+  }
+
+  Future<void> _speakMessage(int index, String text) async {
+    if (widget.isOffline || text.trim().isEmpty) return;
+
+    // Tapping the currently speaking/loading bubble stops playback.
+    if (_speakingIndex == index || _loadingSpeechIndex == index) {
+      _stopSpeaking();
+      return;
+    }
+
+    _voicePlayer.unlock();
+    _voicePlayer.stop();
+    final requestId = ++_speakRequestId;
+    setState(() {
+      _loadingSpeechIndex = index;
+      _speakingIndex = null;
+    });
+
+    try {
+      final result = await client.voice.synthesizeSpeech(
+        text,
+        languageCode: widget.languageCode.isEmpty
+            ? 'en-IN'
+            : widget.languageCode,
+        voice: 'Shivani',
+      );
+      if (!mounted || requestId != _speakRequestId) return;
+
+      final error = result['error'];
+      final audioBase64 = result['audioBase64'];
+      if (error != null && error.isNotEmpty) {
+        debugPrint('Voice TTS error: $error');
+        setState(() => _loadingSpeechIndex = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Voice playback failed: $error')),
+        );
+        return;
+      }
+      if (audioBase64 == null || audioBase64.isEmpty) {
+        setState(() => _loadingSpeechIndex = null);
+        return;
+      }
+
+      final mimeType = result['mimeType'] ?? 'audio/mpeg';
+
+      setState(() {
+        _loadingSpeechIndex = null;
+        _speakingIndex = index;
+      });
+
+      await _voicePlayer.playBase64(
+        audioBase64,
+        mimeType: mimeType,
+        onComplete: () {
+          if (!mounted || requestId != _speakRequestId) return;
+          setState(() => _speakingIndex = null);
+        },
+      );
+    } catch (e) {
+      if (!mounted || requestId != _speakRequestId) return;
+      debugPrint('Voice playback error: $e');
+      setState(() {
+        _loadingSpeechIndex = null;
+        _speakingIndex = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not auto-play voice ($e). Tap the speaker icon on the reply.',
+          ),
+        ),
+      );
     }
   }
 
@@ -120,6 +227,8 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
     if (_isTranscribing) return;
 
     if (!_isListening) {
+      // Stop any ongoing agent speech so the mic doesn't record it.
+      _stopSpeaking();
       // Start recording
       final hasPermission = await _audioRecorder.hasPermission();
       if (!hasPermission) {
@@ -151,6 +260,9 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
       setState(() => _isListening = true);
     } else {
       // Stop recording and send to Serverpod -> Gnani AI
+      if (_autoSpeak) {
+        _voicePlayer.unlock();
+      }
       setState(() {
         _isListening = false;
         _isTranscribing = true;
@@ -186,18 +298,24 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
           await _sendText(transcript, isVoice: true);
         } else {
           if (!mounted) return;
+          const retryText = 'Could not hear clearly. Please try again.';
+          late int replyIndex;
           setState(() {
             _localMessages.add(
               ChatMessage(
                 sender: 'AI',
-                messageText: 'Could not hear clearly. Please try again.',
+                messageText: retryText,
                 intent: 'VOICE',
                 needsClarification: true,
                 createdAt: DateTime.now(),
               ),
             );
+            replyIndex = _localMessages.length - 1;
           });
           _scrollToBottom();
+          if (_autoSpeak) {
+            _speakMessage(replyIndex, retryText);
+          }
         }
       } catch (e) {
         if (!mounted) return;
@@ -238,12 +356,16 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
   }
 
   void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scroll.hasClients) {
-        _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-      }
-    });
-  }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0.0, // With reverse: true, 0.0 is the bottom (latest message)
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+  });
+}
 
   @override
   Widget build(BuildContext context) {
@@ -261,11 +383,21 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
                   ),
                 )
               : ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(14),
-                  itemCount: _localMessages.length,
-                  itemBuilder: (context, i) => _ChatBubble(msg: _localMessages[i]),
-                ),
+  controller: _scroll,
+  reverse: true,
+  padding: const EdgeInsets.all(14),
+  itemCount: _localMessages.length,
+  itemBuilder: (context, i) {
+    final msgIndex = _localMessages.length - 1 - i;
+    return _ChatBubble(
+      msg: _localMessages[msgIndex],
+      isSpeaking: _speakingIndex == msgIndex,
+      isLoadingAudio: _loadingSpeechIndex == msgIndex,
+      onSpeak: () =>
+          _speakMessage(msgIndex, _localMessages[msgIndex].messageText),
+    );
+  },
+),
         ),
         Container(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
@@ -275,55 +407,80 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
           ),
           child: Column(
             children: [
-              GestureDetector(
-                onTap: _toggleVoice,
-                child: AnimatedBuilder(
-                  animation: _pulseController,
-                  builder: (context, child) {
-                    final scale = _isListening ? 1.0 + (_pulseController.value * 0.14) : 1.0;
-                    return Transform.scale(
-                      scale: scale,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: _isListening
-                                ? [const Color(0xFFDC2626), const Color(0xFFF97316)]
-                                : _isTranscribing
-                                ? [const Color(0xFF475569), const Color(0xFF64748B)]
-                                : [const Color(0xFF0F766E), const Color(0xFF14B8A6)],
-                          ),
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_isTranscribing)
-                              const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            else
-                              Icon(_isListening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white),
-                            const SizedBox(width: 8),
-                            Text(
-                              _isTranscribing
-                                  ? 'Transcribing...'
-                                  : _isListening
-                                  ? _tr('listening')
-                                  : _tr('tap_to_speak'),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  GestureDetector(
+                    onTap: _toggleVoice,
+                    child: AnimatedBuilder(
+                      animation: _pulseController,
+                      builder: (context, child) {
+                        final scale = _isListening ? 1.0 + (_pulseController.value * 0.14) : 1.0;
+                        return Transform.scale(
+                          scale: scale,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: _isListening
+                                    ? [const Color(0xFFDC2626), const Color(0xFFF97316)]
+                                    : _isTranscribing
+                                    ? [const Color(0xFF475569), const Color(0xFF64748B)]
+                                    : [const Color(0xFF0F766E), const Color(0xFF14B8A6)],
+                              ),
+                              borderRadius: BorderRadius.circular(30),
                             ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_isTranscribing)
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                else
+                                  Icon(_isListening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _isTranscribing
+                                      ? 'Transcribing...'
+                                      : _isListening
+                                      ? _tr('listening')
+                                      : _tr('tap_to_speak'),
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: _autoSpeak
+                        ? 'Agent voice reply ON (${widget.languageCode})'
+                        : 'Agent voice reply OFF',
+                    onPressed: () {
+                      setState(() => _autoSpeak = !_autoSpeak);
+                      if (!_autoSpeak) {
+                        _stopSpeaking();
+                      }
+                    },
+                    icon: Icon(
+                      _autoSpeak
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_off_rounded,
+                      color: _autoSpeak
+                          ? const Color(0xFF0F766E)
+                          : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Row(
@@ -356,7 +513,16 @@ class _VoiceChatPageState extends State<VoiceChatPage> with SingleTickerProvider
 
 class _ChatBubble extends StatelessWidget {
   final ChatMessage msg;
-  const _ChatBubble({required this.msg});
+  final bool isSpeaking;
+  final bool isLoadingAudio;
+  final VoidCallback onSpeak;
+
+  const _ChatBubble({
+    required this.msg,
+    required this.isSpeaking,
+    required this.isLoadingAudio,
+    required this.onSpeak,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -377,12 +543,54 @@ class _ChatBubble extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (msg.intent != null && msg.intent!.isNotEmpty)
+            if ((msg.intent != null && msg.intent!.isNotEmpty) || !isUser)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  msg.intent!,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isUser ? Colors.white70 : const Color(0xFF0F766E)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (msg.intent != null && msg.intent!.isNotEmpty)
+                      Flexible(
+                        child: Text(
+                          msg.intent!,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: isUser
+                                ? Colors.white70
+                                : const Color(0xFF0F766E),
+                          ),
+                        ),
+                      ),
+                    if (!isUser) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: onSpeak,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: isLoadingAudio
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                )
+                              : Icon(
+                                  isSpeaking
+                                      ? Icons.stop_circle_rounded
+                                      : Icons.volume_up_rounded,
+                                  size: 16,
+                                  color: isSpeaking
+                                      ? const Color(0xFFDC2626)
+                                      : const Color(0xFF0F766E),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             Text(msg.messageText, style: TextStyle(color: fg)),

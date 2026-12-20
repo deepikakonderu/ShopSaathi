@@ -492,6 +492,20 @@ class EndpointShop extends _isc.EndpointRef {
     },
   );
 
+  /// One-tap approval to rebuy a low-stock product: records an APPROVED
+  /// RestockDraft and adds the ordered quantity to the product's stock.
+  _ida.Future<_invkcfhi.Product?> approveLowStockPurchase({
+    required int productId,
+    required double orderQty,
+  }) => caller.callServerEndpoint<_invkcfhi.Product?>(
+    'shop',
+    'approveLowStockPurchase',
+    {
+      'productId': productId,
+      'orderQty': orderQty,
+    },
+  );
+
   _ida.Future<void> markCustomerReminded(int customerId) =>
       caller.callServerEndpoint<void>(
         'shop',
@@ -517,6 +531,22 @@ class EndpointVoice extends _isc.EndpointRef {
     {
       'audioBytes': audioBytes,
       'languageCode': languageCode,
+    },
+  );
+
+  /// Synthesizes text to speech via Gnani TTS (timbre-v3.0) in the selected
+  /// language voice and returns base64 MP3 audio bytes (or an `error` message).
+  _ida.Future<Map<String, String>> synthesizeSpeech(
+    String text, {
+    required String languageCode,
+    required String voice,
+  }) => caller.callServerEndpoint<Map<String, String>>(
+    'voice',
+    'synthesizeSpeech',
+    {
+      'text': text,
+      'languageCode': languageCode,
+      'voice': voice,
     },
   );
 }

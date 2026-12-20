@@ -847,6 +847,46 @@ Rules:
     return draft;
   }
 
+  /// One-tap approval to rebuy a low-stock product: records an APPROVED
+  /// RestockDraft and adds the ordered quantity to the product's stock.
+  Future<Product?> approveLowStockPurchase(
+    Session session, {
+    required int productId,
+    required double orderQty,
+  }) async {
+    if (orderQty <= 0) return null;
+    final product = await Product.db.findById(session, productId);
+    if (product == null) return null;
+
+    final now = DateTime.now();
+    final previousQty = product.stockQty;
+    product.stockQty = previousQty + orderQty;
+    await Product.db.updateRow(session, product);
+
+    await RestockDraft.db.insertRow(
+      session,
+      RestockDraft(
+        supplierName: product.supplierName ?? 'Default Supplier',
+        itemsJson: jsonEncode([
+          {
+            'name': product.name,
+            'qty': orderQty,
+            'unit': product.unit,
+            'unitPrice': product.price,
+          },
+        ]),
+        summaryText:
+            '${product.name}: ${orderQty.toStringAsFixed(0)} ${product.unit} '
+            '(Stock: ${previousQty.toStringAsFixed(0)} → ${product.stockQty.toStringAsFixed(0)} ${product.unit})',
+        status: 'APPROVED',
+        createdAt: now,
+        approvedAt: now,
+      ),
+    );
+
+    return product;
+  }
+
   Future<void> markCustomerReminded(Session session, int customerId) async {
     final customer = await Customer.db.findById(session, customerId);
     if (customer == null) return;

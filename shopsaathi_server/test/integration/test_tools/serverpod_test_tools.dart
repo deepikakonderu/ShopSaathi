@@ -1086,6 +1086,41 @@ class _ShopEndpoint {
     });
   }
 
+  _ida.Future<_i2xthl8r.Product?> approveLowStockPurchase(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required int productId,
+    required double orderQty,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'shop',
+            method: 'approveLowStockPurchase',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'shop',
+          methodName: 'approveLowStockPurchase',
+          parameters: _ist.testObjectToJson({
+            'productId': productId,
+            'orderQty': orderQty,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_i2xthl8r.Product?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
   _ida.Future<void> markCustomerReminded(
     _ist.TestSessionBuilder sessionBuilder,
     int customerId,
@@ -1147,6 +1182,43 @@ class _VoiceEndpoint {
           parameters: _ist.testObjectToJson({
             'audioBytes': audioBytes,
             'languageCode': languageCode,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<Map<String, String>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<Map<String, String>> synthesizeSpeech(
+    _ist.TestSessionBuilder sessionBuilder,
+    String text, {
+    required String languageCode,
+    required String voice,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'voice',
+            method: 'synthesizeSpeech',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'voice',
+          methodName: 'synthesizeSpeech',
+          parameters: _ist.testObjectToJson({
+            'text': text,
+            'languageCode': languageCode,
+            'voice': voice,
           }),
           serializationManager: _serializationManager,
         );
